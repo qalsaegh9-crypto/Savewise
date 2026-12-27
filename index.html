@@ -271,5 +271,5 @@ $$('.signout').forEach(b=>b.addEventListener('click',async()=>{if(S.demo)return 
 async function boot(){applyTheme();const valid=cfg.url&&/^https:\/\//.test(cfg.url)&&cfg.publishableKey&&!String(cfg.publishableKey).startsWith('YOUR_');if(!valid){showAuth('Cloud isn’t configured (config.js). You can still explore the demo.');return}
 try{const m=await import('https://esm.sh/@supabase/supabase-js@2');db=m.createClient(cfg.url,cfg.publishableKey);db.auth.onAuthStateChange((ev,session)=>{setTimeout(()=>{if(ev==='PASSWORD_RECOVERY')recover();setUser(session?.user||null)},0)});const {data}=await db.auth.getSession();await setUser(data.session?.user||null)}catch(e){showAuth('Couldn’t reach the cloud service. Check your connection, or explore the demo.')}}
 boot();
-<script src="sms.js">
-</script></body></html>
+<script src="sms.js"></script>
+</body></html>

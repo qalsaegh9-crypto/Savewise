@@ -613,7 +613,7 @@ const loanDay=l=>Math.min(28,num(String(l.start_date).slice(8,10))||1);
 function loanPmt(l){const P=num(l.principal),n=Math.max(1,num(l.term_months)),r=num(l.annual_rate)/1200;return num(l.monthly_payment)>0?num(l.monthly_payment):(r?P*r/(1-Math.pow(1+r,-n)):P/n)}
 function loanState(l,asOf=today()){const r=num(l.annual_rate)/1200,pm=loanPmt(l),pays={};let first=null;
  for(const t of D.transactions)if(t.loan_id===l.id&&t.kind==='Expense'&&t.occurred_on<=asOf){const k=t.occurred_on.slice(0,7);pays[k]=(pays[k]||0)+num(t.amount);if(!first||k<first)first=k}
- let bal=num(l.principal),sched=bal,intPaid=0;const dd=loanDay(l),endK=asOf.slice(0,7),hist=[{k:String(l.start_date).slice(0,7),bal,sched}];
+ const sk=String(l.start_date||'').slice(0,7),early=Object.keys(pays).filter(k=>!sk||k<=sk).reduce((x,k)=>x+pays[k],0);let bal=Math.max(0,num(l.principal)-early),sched=num(l.principal),intPaid=0;const dd=loanDay(l),endK=asOf.slice(0,7),hist=[{k:sk,bal,sched}];
  if(!l.start_date||l.start_date>asOf)return{bal,sched,pm,ahead:0,intPaid,hist,pays};
  for(let k=shiftMonth(l.start_date.slice(0,7),1);k<=endK;k=shiftMonth(k,1)){if(bal<=.0005&&sched<=.0005)break;const due=`${k}-${pad(dd)}`,isDue=due<=asOf,tracked=first&&k>=first;if(!isDue&&!(tracked&&pays[k]))break;
   if(bal>.0005){const i=bal*r;let paid=tracked?(pays[k]||0):pm;paid=Math.min(paid,bal+i);bal+=i-paid;intPaid+=Math.min(i,paid)}

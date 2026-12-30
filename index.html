@@ -870,11 +870,40 @@ function ihCanInvest(){const box=h('section',{class:'card ih-can'});const out=h(
    boxC>0.0005&&can>0?h('p',{class:'muted small',style:'margin:8px 0 0'},`📦 ${fmt(Math.min(can,boxC))} of this is already allocated to savings boxes — investing it keeps the boxes intact, it just earns instead of sitting idle.`):null)};
  box.append(h('div',{class:'row',style:'justify-content:space-between;flex-wrap:wrap'},h('h2',{},'💰 Amount that can be invested'),h('div',{style:'width:190px'},iiIn('Safety buffer (months of spending)','rM',3,calc,{max:'24',step:'1'}))),out);calc();return box}
 /* 1. return simulator */
-function ihSim(root,value){const out=h('div',{'aria-live':'polite'});
- const calc=()=>{const P=iiv('sP',0,1e9),m=iiv('sM',0,1e7),r=iiv('sR',0,50),y=iiv('sY',1,50),fee=iiv('sF',0,10);if([P,m,r,y,fee].includes(null)){out.replaceChildren(iiBad('Check the values: return 0–50%, years 1–50, fees 0–10%.'));return}
-  const n=Math.round(y*12),run=rate=>{const mr=(rate-fee)/1200;let b=P;for(let i=0;i<n;i++)b=b*(1+mr)+m;return b},paid=P+m*n,sc=[['Cautious',Math.max(0,r-2)],['Expected',r],['Optimistic',r+2]];
-  out.replaceChildren(h('div',{class:'tiles',style:'margin-top:14px'},sc.map(([l,rt])=>{const b=run(rt);return tile(`${l} · ${rt}%`,fmt(b),'gain '+fmt(b-paid),l==='Expected'?'good':'')}),tile('You put in',fmt(paid),`${fmt(P)} + ${fmt(m)} × ${n} months`)),h('p',{class:'muted small',style:'margin:10px 0 0'},`Returns compound monthly after ${fee}% yearly fees. Illustrative only — returns are not guaranteed.`))};
- root.append(h('section',{class:'card'},h('h2',{},'🧮 Investment return simulator'),h('p',{class:'muted small',style:'margin:4px 0 0'},'What could a regular monthly investment grow to?'),h('div',{class:'two-in'},iiIn('Starting amount (BHD)','sP',r3(value),calc),iiIn('Monthly contribution (BHD)','sM',100,calc)),h('div',{class:'two-in'},iiIn('Expected return / year (%)','sR',5,calc,{max:'50',step:'0.1'}),iiIn('Years','sY',10,calc,{min:'1',max:'50',step:'1'})),iiIn('Fees / year (%)','sF',0,calc,{max:'10',step:'0.1'}),out));calc()}
+  function ihSim(root,value){
+   const box=h('section',{class:'card'},h('h2',{},'🧮 Investment return simulator'),h('p',{class:'muted small',style:'margin:4px 0 0'},'Compare monthly, annual or one-time contributions, including transaction fees and management fees.'));
+   const out=h('div',{'aria-live':'polite'});
+   const choose=(label,key,def,options,change)=>{if(S.ii[key]==null)S.ii[key]=def;const el=h('select',{'aria-label':label},...options.map(([v,t])=>h('option',{value:v},t)));el.value=S.ii[key];el.addEventListener('change',()=>{S.ii[key]=el.value;change()});return{el,wrap:h('label',{},label,el)}};
+   const freq=choose('Contribution frequency','sFreq','monthly',[['monthly','Monthly'],['annual','Annually'],['once','One-time only']],()=>{sync();calc()});
+   const timing=choose('Contribution timing','sTiming','end',[['end','End of period'],['start','Beginning of period']],()=>calc());
+   const feeMode=choose('Transaction fee type','sFeeMode','minimum',[['minimum','Percentage with minimum BHD'],['percentage','Percentage only'],['fixed','Fixed BHD per investment'],['none','No transaction fee']],()=>{sync();calc()});
+   const amt=iiIn('Contribution amount (BHD)','sM',100,()=>calc());
+   const percent=iiIn('Transaction fee (%)','sFeePct',0.25,()=>calc(),{max:'100',step:'0.01'});
+   const minimum=iiIn('Minimum fee per transaction (BHD)','sFeeMin',10,()=>calc(),{step:'0.001'});
+   const fixed=iiIn('Fixed fee per transaction (BHD)','sFeeFixed',10,()=>calc(),{step:'0.001'});
+   const sync=()=>{amt.hidden=freq.el.value==='once';amt.firstChild.textContent=freq.el.value==='annual'?'Annual contribution (BHD)':'Monthly contribution (BHD)';timing.wrap.hidden=freq.el.value==='once';percent.hidden=!['minimum','percentage'].includes(feeMode.el.value);minimum.hidden=feeMode.el.value!=='minimum';fixed.hidden=feeMode.el.value!=='fixed'};
+   const calc=()=>{const P=iiv('sP',0,1e9),m=iiv('sM',0,1e7),r=iiv('sR',0,50),y=iiv('sY',1,50),mgmt=iiv('sF',0,10),pctFee=iiv('sFeePct',0,100),minFee=iiv('sFeeMin',0,1e7),fixFee=iiv('sFeeFixed',0,1e7);
+    if([P,r,y,mgmt].includes(null)||(freq.el.value!=='once'&&m==null)||(['minimum','percentage'].includes(feeMode.el.value)&&pctFee==null)||(feeMode.el.value==='minimum'&&minFee==null)||(feeMode.el.value==='fixed'&&fixFee==null)){
+     out.replaceChildren(iiBad('Enter valid non-negative values: return 0–50%, duration 1–50 years, management fee 0–10%.'));return}
+    const cost=a=>feeMode.el.value==='none'?0:feeMode.el.value==='fixed'?fixFee:feeMode.el.value==='percentage'?a*pctFee/100:Math.max(a*pctFee/100,minFee);
+    const run=rate=>{let balance=0,fees=0,paid=0,invested=0,mgmtTotal=0;const add=a=>{if(a<=0)return;const f=Math.min(a,cost(a));fees+=f;paid+=a;const net=a-f;invested+=net;balance+=net};
+     add(P);const n=Math.round(y*12),monthlyRate=Math.pow(1+rate/100,1/12)-1,mgmtMonthly=mgmt/1200;
+     for(let i=0;i<n;i++){
+      const dueStart=freq.el.value==='monthly'||freq.el.value==='annual'&&i%12===0;
+      const dueEnd=freq.el.value==='monthly'||freq.el.value==='annual'&&(i+1)%12===0;
+      if(dueStart&&timing.el.value==='start')add(m);
+      balance*=1+monthlyRate;
+      const mf=Math.max(0,balance*mgmtMonthly);balance-=mf;mgmtTotal+=mf;
+      if(dueEnd&&timing.el.value==='end')add(m);
+     }
+     return{balance,paid,invested,fees:fees+mgmtTotal,transactionFees:fees,managementFees:mgmtTotal,gain:balance-paid};};
+    const sc=[['Cautious',Math.max(0,r-2)],['Expected',r],['Optimistic',Math.min(50,r+2)]],results=sc.map(([name,rate])=>({name,rate,...run(rate)})),base=results[1];
+    out.replaceChildren(h('div',{class:'tiles',style:'margin-top:14px'},results.map(x=>tile(`${x.name} · ${x.rate}%`,fmt(x.balance),'gain after fees '+fmt(x.gain),x.name==='Expected'?'good':'')),tile('Total contributions',fmt(base.paid),'gross money paid'),tile('Transaction fees',fmt(base.transactionFees),'each investment separately'),tile('Management fees',fmt(base.managementFees),`${mgmt}% of balance per year`),tile('Net amount invested',fmt(base.invested),'contributions less transaction fees'),tile('Total fees',fmt(base.fees),'transaction + management fees'),tile('Net gain',fmt(base.gain),'projected value minus contributions',base.gain>=0?'good':'bad')),
+      h('p',{class:'muted small',style:'margin:10px 0 0'},'Initial investment is made at the start. Annual contributions occur once per year. Fees are deducted from each contribution, capped at that contribution amount; management fees are charged monthly on the portfolio. Returns are illustrative, not guaranteed.'));
+   };
+   box.append(h('div',{class:'two-in'},iiIn('Starting amount (BHD)','sP',r3(value),calc),freq.wrap),amt,h('div',{class:'two-in'},timing.wrap,iiIn('Expected return / year (%)','sR',5,calc,{max:'50',step:'0.1'})),h('div',{class:'two-in'},iiIn('Years','sY',10,calc,{min:'1',max:'50',step:'1'}),iiIn('Annual management fee (%)','sF',0,calc,{max:'10',step:'0.1'})),h('h3',{style:'font-size:15px;margin:18px 0 0'},'Transaction fees'),feeMode.wrap,h('div',{class:'two-in'},percent,minimum,fixed),out);
+   root.append(box);sync();calc();
+  }
 /* 2. loan vs invest */
 function ihLoan(root){const L=D.loans.map(l=>({l,s:loanState(l)})).filter(x=>x.s.bal>0.0005).sort((a,b)=>num(b.l.annual_rate)-num(a.l.annual_rate)),box=h('section',{class:'card'},h('h2',{},'⚖️ Pay off a loan early, or invest?'),h('p',{class:'muted small',style:'margin:4px 0 0'},'Compares putting extra money each month into a loan vs into an investment.'));root.append(box);
  if(!L.length){box.append(empty('🏦','No active loans','Add a loan under Accounts & wealth to compare.'));return}
